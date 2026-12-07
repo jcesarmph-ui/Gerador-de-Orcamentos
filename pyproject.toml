@@ -1,0 +1,36 @@
+# Ficha do projeto: nome, versão do Python, bibliotecas e configuração das ferramentas.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orcamentos"
+dynamic = ["version"]  # vem de src/orcamentos/__init__.py (__version__)
+description = "Orçamentos de venda de sobras: capas por cliente a partir do estoque e das margens"
+requires-python = ">=3.12"
+dependencies = [
+    "PySide6>=6.8",   # interface gráfica
+    "openpyxl>=3.1",  # leitura das planilhas de estoque e de margem
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6", "pyinstaller>=6.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "orcamentos.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["dados/"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

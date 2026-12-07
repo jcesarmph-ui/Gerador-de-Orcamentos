@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+# dados da empresa, fotos e arquivos temporários do Excel: nunca vão para o GitHub
+dados/
+~$*
+*.xlsx
+*.xls
+# regra do usuário: o CLAUDE.md dos projetos fica só no PC
+CLAUDE.md
+*.egg-info/
