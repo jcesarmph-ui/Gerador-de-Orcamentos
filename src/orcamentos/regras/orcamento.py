@@ -21,6 +21,8 @@ class ItemPedido:
     negociado: float | None = None  # R$/kg digitado pelo vendedor
 
 
+TOLERANCIA_KG = 0.5  # pedir 95 kg de um lote com 94,992 kg não é erro
+
 VAZIO, NAO_ENCONTRADO, ESCOLHER, OK = "vazio", "nao_encontrado", "escolher", "ok"
 
 
@@ -48,8 +50,8 @@ def calcular_linha(indice, item: ItemPedido, margem_cliente: float | None) -> Re
         return ResultadoItem(estado, escolha.motivo, None, escolha.candidatas)
     x = escolha.linha
     aviso = ""
-    if item.kg is not None and item.kg > x.disponivel + 1e-9:
-        aviso = f"Pedido maior que a disponibilidade ({x.disponivel:g} kg)."
+    if item.kg is not None and item.kg > x.disponivel + TOLERANCIA_KG:
+        aviso = f"Só há {x.disponivel:g} kg no estoque."
     if margem_cliente is None:
         return ResultadoItem(OK, aviso, x, escolha.candidatas, custo_unitario(x.preco, x.icms))
     preco = calcular_item(x.preco, x.icms, margem_cliente, item.negociado)

@@ -61,7 +61,8 @@ def test_sem_margem_ainda_mostra_o_custo(indice):
 
 def test_pedido_maior_que_o_estoque_avisa(indice):
     r = calcular_linha(indice, ItemPedido("MG-1", kg=900), 0.3)
-    assert "disponibilidade" in r.mensagem
+    assert "no estoque" in r.mensagem
+    assert not calcular_linha(indice, ItemPedido("MG-1", kg=500.4), 0.3).mensagem
 
 
 def test_resumo(indice):
