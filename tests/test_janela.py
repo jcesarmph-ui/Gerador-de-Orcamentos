@@ -6,12 +6,15 @@ from PySide6.QtWidgets import QApplication
 from orcamentos.dados.estoque import ler_estoque
 from orcamentos.dados.margens import ler_margens
 from orcamentos.dados.repositorio_margens import RepositorioMargens
+from orcamentos.dados.repositorio_orcamentos import RepositorioOrcamentos
 from orcamentos.interface.estilo import aplicar_tema
 from orcamentos.interface.janela import (
     C_AVISO,
     C_CUSTO,
     C_INI,
     C_KG,
+    C_LARG,
+    C_LOTE,
     C_MARG,
     C_PISO,
     C_TOTAL,
@@ -29,7 +32,7 @@ def janela(app, tmp_path, arquivo_estoque, arquivo_margens):
     repo = RepositorioMargens(tmp_path / "t.db")
     repo.importar(ler_margens(arquivo_margens), "teste")
     aplicar_tema("escuro")
-    j = JanelaPrincipal(repo, tmp_path, "teste - pc")
+    j = JanelaPrincipal(repo, RepositorioOrcamentos(tmp_path / "t.db"), tmp_path, "teste - pc")
     j.carregar_estoque(arquivo_estoque)
     return j
 
@@ -81,3 +84,68 @@ def test_pedido_quase_igual_ao_estoque_nao_avisa(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "MG-1", "", "1000,2")
     assert texto(janela, 0, C_AVISO) == ""
+
+
+# ---------------------------------------------------------------- salvar, abrir e capa
+def test_salvar_sem_cliente_nao_salva_e_explica(janela):
+    janela.preencher_linha(0, "MG-1", "", "100", "3,00")
+    assert janela.salvar() is None
+    assert "Escolha o cliente" in janela.retorno.text()
+
+
+def test_salvar_com_lote_pendente_nao_salva(janela):
+    janela.definir_cliente("Cliente Teste")
+    janela.preencher_linha(0, "MG-2", "", "50")  # lote repetido sem largura
+    assert janela.salvar() is None and "resolva" in janela.retorno.text()
+
+
+def test_salvar_da_numero_e_guarda_a_foto_do_estoque(janela):
+    janela.definir_cliente("Cliente Teste")
+    janela.preencher_linha(0, "MG-1", "", "100", "3,00")
+    salvo = janela.salvar()
+    assert salvo.numero.startswith("001/") and "✔" in janela.retorno.text()
+    assert janela.lbl_numero.text() == salvo.numero
+    assert salvo.itens[0].custo == 2.0 and salvo.itens[0].piso == pytest.approx(2.6)
+    segundo = janela.salvar()  # salvar de novo atualiza o mesmo, não cria outro número
+    assert segundo.numero == salvo.numero and segundo.versao == 2
+
+
+def test_abrir_devolve_o_que_foi_salvo(janela):
+    janela.definir_cliente("Cliente Teste")
+    janela.solicitante.setText("Beto")
+    janela.preencher_linha(0, "MG-2", "80", "50", "6,00")
+    salvo = janela.salvar()
+    janela.orc = None
+    janela.solicitante.setText("")
+    janela.preencher_linha(0, "", "", "")
+    janela.carregar_orcamento(salvo)
+    assert janela.solicitante.text() == "Beto"
+    assert texto(janela, 0, C_LOTE) == "MG-2" and texto(janela, 0, C_LARG) == "80"
+
+
+def test_pdf_exige_preco_negociado_em_todos_os_lotes(janela):
+    janela.definir_cliente("Cliente Teste")
+    janela.preencher_linha(0, "MG-1", "", "100")  # sem negociado
+    janela.imprimir_capa()
+    assert "preço negociado" in janela.retorno.text()
+
+
+def test_pdf_exige_aprovador_quando_abaixo_do_piso(janela):
+    janela.definir_cliente("Cliente Teste")
+    janela.preencher_linha(0, "MG-1", "", "100", "2,50")  # piso é 2,60
+    janela.imprimir_capa()
+    assert "Aprovado por" in janela.retorno.text()
+
+
+def test_pdf_gera_o_arquivo(janela, tmp_path, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QFileDialog
+
+    destino = tmp_path / "capa.pdf"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(destino), ""))
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda *_: True)
+    janela.definir_cliente("Cliente Teste")
+    janela.local.setCurrentIndex(3)
+    janela.preencher_linha(0, "MG-1", "", "100", "3,00")
+    janela.imprimir_capa()
+    assert destino.read_bytes().startswith(b"%PDF") and "✔ PDF gerado" in janela.retorno.text()

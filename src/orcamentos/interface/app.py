@@ -11,7 +11,9 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from orcamentos.dados.backup import backup_do_dia
 from orcamentos.dados.repositorio_margens import RepositorioMargens
+from orcamentos.dados.repositorio_orcamentos import RepositorioOrcamentos
 from orcamentos.dados.usuario import quem_sou
 from orcamentos.interface import preferencias
 from orcamentos.interface.estilo import aplicar_tema
@@ -37,8 +39,11 @@ def main() -> int:
     pasta = pasta_dados_padrao()
     pasta.mkdir(parents=True, exist_ok=True)
     aplicar_tema(preferencias.ler("tema", "escuro"))
-    repo = RepositorioMargens(pasta / "orcamentos.db")
-    janela = JanelaPrincipal(repo, pasta, quem_sou())
+    banco = pasta / "orcamentos.db"
+    repo = RepositorioMargens(banco)
+    repo_orc = RepositorioOrcamentos(banco)
+    backup_do_dia(banco, pasta / "backup")  # uma cópia por dia, guarda as últimas 14
+    janela = JanelaPrincipal(repo, repo_orc, pasta, quem_sou())
     icone = pasta / "icone_mg.png"
     if icone.is_file():
         app.setWindowIcon(QIcon(str(icone)))

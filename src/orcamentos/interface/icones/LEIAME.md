@@ -13,3 +13,6 @@ O SVG fica preto; o programa pinta na cor do tema (`interface/tema_icones.py`).
 | `download.svg` | Importar margens |
 | `edit.svg` | Ajustar a margem do cliente |
 | `check_circle.svg`, `error.svg` | Salvou / não salvou |
+| `delete.svg`, `restore_from_trash.svg` | Enviar para a Lixeira / Restaurar (lista de orçamentos) |
+| `picture_as_pdf.svg` | Imprimir capa (PDF) |
+| `add.svg` | Novo orçamento |

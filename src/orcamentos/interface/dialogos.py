@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
     QDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 
@@ -20,7 +26,15 @@ from orcamentos.dados.repositorio_margens import (
     MargemInvalida,
     RepositorioMargens,
 )
-from orcamentos.regras.numeros import ler_numero, numero, percentual
+from orcamentos.dados.repositorio_orcamentos import (
+    ATIVO,
+    LIXEIRA,
+    ConflitoOrcamento,
+    OrcamentoSalvo,
+    RepositorioOrcamentos,
+)
+from orcamentos.interface.tema_icones import por_icone
+from orcamentos.regras.numeros import dinheiro, ler_numero, numero, percentual
 from orcamentos.regras.preco import margem_com_folga
 
 
@@ -140,3 +154,81 @@ class DialogoMargem(QDialog):
                     f"Em: {_quando(atual.alterado_em)}")
                 continue
             return atual.versao if caixa.clickedButton() is por_cima else None
+
+
+class DialogoAbrir(QDialog):
+    """Lista de orçamentos salvos: clicar na linha abre; cada linha tem Lixeira/Restaurar."""
+
+    def __init__(self, repo: RepositorioOrcamentos, quem: str, cores: dict, parent=None):
+        super().__init__(parent)
+        self.repo, self.quem, self.cores = repo, quem, cores
+        self.escolhido: OrcamentoSalvo | None = None
+        self._lista: list[OrcamentoSalvo] = []
+        self.setWindowTitle("Abrir orçamento")
+        self.resize(1000, 560)
+        lay = QVBoxLayout(self)
+        topo = QHBoxLayout()
+        self.busca = QLineEdit()
+        self.busca.setPlaceholderText("Pesquisar por número, cliente ou solicitante")
+        self.busca.textChanged.connect(self._carregar)
+        self.lixeira = QCheckBox("Mostrar a Lixeira")
+        self.lixeira.toggled.connect(self._carregar)
+        topo.addWidget(self.busca, 1)
+        topo.addWidget(self.lixeira)
+        lay.addLayout(topo)
+        self.tabela = QTableWidget(0, 7)
+        self.tabela.setHorizontalHeaderLabels(
+            ["Nº", "Cliente", "Solicitante", "Total", "Salvo em", "Por", ""])
+        self.tabela.verticalHeader().setVisible(False)
+        self.tabela.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tabela.setSelectionBehavior(QAbstractItemView.SelectRows)
+        cab = self.tabela.horizontalHeader()
+        cab.setSectionResizeMode(1, QHeaderView.Stretch)
+        for c, larg in ((0, 90), (2, 170), (3, 130), (4, 150), (5, 200), (6, 150)):
+            self.tabela.setColumnWidth(c, larg)
+        self.tabela.cellClicked.connect(self._clicou)
+        self.tabela.setMouseTracking(True)
+        lay.addWidget(self.tabela, 1)
+        self.vazio = QLabel("")
+        self.vazio.setObjectName("dica")
+        lay.addWidget(self.vazio)
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.reject)
+        lay.addWidget(fechar, 0, Qt.AlignRight)
+        self._carregar()
+
+    def _carregar(self) -> None:
+        estado = LIXEIRA if self.lixeira.isChecked() else ATIVO
+        self._lista = self.repo.listar(estado, self.busca.text())
+        self.tabela.setRowCount(len(self._lista))
+        for r, o in enumerate(self._lista):
+            valores = [o.numero, o.cliente, o.solicitante, dinheiro(o.total),
+                       _quando(o.alterado_em), o.alterado_por]
+            for c, v in enumerate(valores):
+                item = QTableWidgetItem(v)
+                if c == 3:
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.tabela.setItem(r, c, item)
+            botao = QPushButton("Restaurar" if estado == LIXEIRA else "Lixeira")
+            por_icone(botao, "restore_from_trash" if estado == LIXEIRA else "delete",
+                      self.cores["titulo"])
+            botao.clicked.connect(lambda _=False, i=r: self._mudar(i))
+            self.tabela.setCellWidget(r, 6, botao)
+        self.vazio.setText("" if self._lista else "Nenhum orçamento encontrado.")
+
+    def _clicou(self, linha: int, _coluna: int) -> None:
+        if self.lixeira.isChecked():
+            return  # na Lixeira só se restaura; abrir é nos orçamentos ativos
+        self.escolhido = self._lista[linha]
+        self.accept()
+
+    def _mudar(self, linha: int) -> None:
+        o = self._lista[linha]
+        novo = ATIVO if o.estado == LIXEIRA else LIXEIRA
+        try:
+            self.repo.mudar_estado(o.id, o.versao, novo, self.quem)
+        except ConflitoOrcamento as c:
+            QMessageBox.warning(self, "Alguém mexeu antes de você",
+                                f"{c.atual.numero} foi alterado por {c.atual.alterado_por}. "
+                                "A lista foi atualizada.")
+        self._carregar()

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
+    QComboBox,
     QCompleter,
     QFileDialog,
     QFrame,
@@ -30,9 +32,17 @@ from orcamentos import __version__
 from orcamentos.dados.estoque import EstoqueInvalido, LinhaEstoque, ler_estoque
 from orcamentos.dados.margens import ler_margens
 from orcamentos.dados.repositorio_margens import Margem, RepositorioMargens
+from orcamentos.dados.repositorio_orcamentos import (
+    ConflitoOrcamento,
+    ItemSalvo,
+    OrcamentoInvalido,
+    OrcamentoSalvo,
+    RepositorioOrcamentos,
+)
 from orcamentos.interface import preferencias
+from orcamentos.interface.capa import gerar_pdf
 from orcamentos.interface.componentes import FiltroRodaDoMouse
-from orcamentos.interface.dialogos import DialogoMargem
+from orcamentos.interface.dialogos import DialogoAbrir, DialogoMargem
 from orcamentos.interface.estilo import TEMAS, aplicar_tema
 from orcamentos.interface.tema_icones import icone, por_icone
 from orcamentos.regras.lotes import indexar_por_lote
@@ -54,6 +64,22 @@ COLUNAS = ["Lote", "Largura", "Kg pedido", "Disp. kg", "Custo/kg", "Piso/kg", "I
 C_LOTE, C_LARG, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_MARG, C_TOTAL, C_AVISO = range(11)
 EDITAVEIS = (C_LOTE, C_LARG, C_KG, C_NEG)
 OUTRO_CLIENTE = "+ Outro cliente"
+CONDICOES = ["À vista", "15 dias", "28 dias", "60 dias", "90 dias", "120 dias"]
+LOCAIS = ["0 - Sem Frete", "1 - ABC Paulista", "2 - Região Metropolitana",
+          "3 - Interior / Litoral", "4 - Outro Estado"]
+SERVICOS = ["Não", "Sim"]
+
+
+_FILTRO: FiltroRodaDoMouse | None = None
+
+
+def _instalar_filtro_da_roda() -> None:
+    """Uma vez só por programa (instalar de novo a cada janela deixava tudo mais lento)."""
+    global _FILTRO
+    app = QApplication.instance()
+    if _FILTRO is None or _FILTRO.parent() is not app:
+        _FILTRO = FiltroRodaDoMouse(app)
+        app.installEventFilter(_FILTRO)
 
 
 class EditorCelula(QStyledItemDelegate):
@@ -82,9 +108,11 @@ class EditorCelula(QStyledItemDelegate):
 
 
 class JanelaPrincipal(QMainWindow):
-    def __init__(self, repo: RepositorioMargens, pasta: Path, quem: str):
+    def __init__(self, repo: RepositorioMargens, repo_orc: RepositorioOrcamentos, pasta: Path,
+                 quem: str):
         super().__init__()
-        self.repo, self.pasta, self.quem = repo, pasta, quem
+        self.repo, self.repo_orc, self.pasta, self.quem = repo, repo_orc, pasta, quem
+        self.orc: OrcamentoSalvo | None = None  # orçamento salvo que está na tela (None = novo)
         self.indice: dict[str, list[LinhaEstoque]] = {}
         self.lotes_conhecidos: list[str] = []
         self.margem: Margem | None = None
@@ -93,9 +121,7 @@ class JanelaPrincipal(QMainWindow):
         self.tema_nome = preferencias.ler("tema", "escuro")
         self.setWindowTitle(f"Orçamentos de sobras {__version__}")
         self._montar()
-        self.filtro = FiltroRodaDoMouse(self)
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().installEventFilter(self.filtro)
+        _instalar_filtro_da_roda()
         self._aplicar_tema()
         self._carregar_clientes()
         self._recalcular()
@@ -158,9 +184,9 @@ class JanelaPrincipal(QMainWindow):
         self.btn_estoque.clicked.connect(self.atualizar_estoque)
         self.btn_margens = QPushButton("Importar margens")
         self.btn_margens.clicked.connect(self.importar_margens)
-        limpar = QPushButton("Limpar orçamento")
-        limpar.clicked.connect(self.limpar)
-        for b in (self.btn_estoque, self.btn_margens, limpar):
+        self.btn_novo = QPushButton("Novo orçamento")
+        self.btn_novo.clicked.connect(self.novo)
+        for b in (self.btn_estoque, self.btn_margens, self.btn_novo):
             b.setStyleSheet("text-align: left;")
             lay.addWidget(b)
         return quadro
@@ -184,28 +210,44 @@ class JanelaPrincipal(QMainWindow):
         rodape.addStretch(1)
         rodape.addWidget(self.lbl_total)
         lay.addLayout(rodape)
+        acoes = QHBoxLayout()
+        self.retorno = QLabel("")  # resposta do SALVAR, ao lado do botão
+        self.retorno.setWordWrap(True)
+        self.btn_abrir = QPushButton("Abrir orçamento")
+        self.btn_abrir.clicked.connect(self.abrir)
+        self.btn_pdf = QPushButton("Imprimir capa (PDF)")
+        self.btn_pdf.clicked.connect(self.imprimir_capa)
+        self.btn_salvar = QPushButton("SALVAR")
+        self.btn_salvar.setObjectName("principal")
+        self.btn_salvar.clicked.connect(self.salvar)
+        acoes.addWidget(self.retorno, 1)
+        for b in (self.btn_abrir, self.btn_pdf, self.btn_salvar):
+            acoes.addWidget(b)
+        lay.addLayout(acoes)
         return lay
 
     def _barra_cliente(self) -> QFrame:
         quadro = QFrame()
         quadro.setObjectName("caixa")
-        lay = QHBoxLayout(quadro)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(18)
+        raiz = QVBoxLayout(quadro)
+        raiz.setContentsMargins(14, 10, 14, 10)
+        raiz.setSpacing(8)
 
-        def bloco(rotulo: str, widget: QWidget, peso: int) -> None:
-            col = QVBoxLayout()
-            r = QLabel(rotulo.upper())
-            r.setObjectName("rotulo")
-            col.addWidget(r)
-            col.addWidget(widget)
-            lay.addLayout(col, peso)
+        def linha(blocos) -> None:
+            lay = QHBoxLayout()
+            lay.setSpacing(16)
+            for rotulo, widget, peso in blocos:
+                col = QVBoxLayout()
+                r = QLabel(rotulo.upper())
+                r.setObjectName("rotulo")
+                col.addWidget(r)
+                col.addWidget(widget)
+                lay.addLayout(col, peso)
+            raiz.addLayout(lay)
 
-        from PySide6.QtWidgets import QComboBox
         self.combo = QComboBox()
         self.combo.setPlaceholderText("Escolha o cliente")
         self.combo.activated.connect(self._cliente_escolhido)
-        bloco("Cliente", self.combo, 3)
 
         caixa_m = QWidget()
         lm = QHBoxLayout(caixa_m)
@@ -218,14 +260,29 @@ class JanelaPrincipal(QMainWindow):
         lm.addWidget(self.lbl_margem)
         lm.addWidget(self.btn_ajustar)
         lm.addStretch(1)
-        bloco("Margem do cliente", caixa_m, 2)
-
         self.lbl_inicial = QLabel("—")
         self.lbl_inicial.setObjectName("destaque")
-        bloco("Preço inicial usa", self.lbl_inicial, 3)
+        self.lbl_numero = QLabel("novo")
+        self.lbl_numero.setObjectName("destaque")
+        linha([("Cliente", self.combo, 3), ("Margem do cliente", caixa_m, 2),
+               ("Preço inicial usa", self.lbl_inicial, 3), ("Orçamento nº", self.lbl_numero, 1)])
 
         self.solicitante = QLineEdit()
-        bloco("Solicitante", self.solicitante, 2)
+        self.endereco = QLineEdit()
+        self.entrega = QLineEdit()
+        self.condicao = QComboBox()
+        self.condicao.addItems(CONDICOES)
+        self.local = QComboBox()
+        self.local.addItems(LOCAIS)
+        self.local.setCurrentIndex(-1)
+        self.servicos = QComboBox()
+        self.servicos.addItems(SERVICOS)
+        self.aprovado = QLineEdit()
+        self.aprovado.setPlaceholderText("obrigatório se houver item abaixo do piso")
+        linha([("Solicitante", self.solicitante, 2), ("Endereço", self.endereco, 3),
+               ("Data de entrega", self.entrega, 1)])
+        linha([("Condição de pagamento", self.condicao, 1), ("Local de entrega", self.local, 2),
+               ("Serviços", self.servicos, 1), ("Aprovado por", self.aprovado, 3)])
         return quadro
 
     def _tabela(self) -> QTableWidget:
@@ -273,6 +330,9 @@ class JanelaPrincipal(QMainWindow):
         self.tema_btn.setToolTip(f"Mudar para modo {proximo}")
         por_icone(self.btn_estoque, "refresh", t["titulo"])
         por_icone(self.btn_margens, "download", t["titulo"])
+        por_icone(self.btn_novo, "add", t["titulo"])
+        por_icone(self.btn_abrir, "edit", t["titulo"])
+        por_icone(self.btn_pdf, "picture_as_pdf", t["titulo"])
         if hasattr(self, "tabela"):
             self._recalcular()
 
@@ -500,21 +560,165 @@ class JanelaPrincipal(QMainWindow):
             self._ocupado = False
             self._recalcular()
 
-    def limpar(self) -> None:
-        if QMessageBox.question(self, "Limpar", "Apagar todos os lotes digitados?") \
-                != QMessageBox.Yes:
+    # ------------------------------------------------------------------ salvar, abrir, imprimir
+    def _resposta(self, texto: str, bom: bool | None) -> None:
+        """Retorno ao lado do SALVAR: ✔ verde, ✖ vermelho ou 'Salvando…' neutro."""
+        self.retorno.setObjectName("certo" if bom else "erro" if bom is False else "dica")
+        self.retorno.setText(texto)
+        self.retorno.style().unpolish(self.retorno)
+        self.retorno.style().polish(self.retorno)
+        QApplication.processEvents()
+
+    def _da_tela(self) -> OrcamentoSalvo:
+        itens = []
+        for r, res in enumerate(self._resultados):
+            it = self._pedido(r)
+            if not it.lote or res.estado != OK:
+                continue
+            x, p = res.linha, res.preco
+            itens.append(ItemSalvo(
+                x.lote, it.kg, it.negociado, it.largura, x.espessura, x.largura, x.acabamento,
+                x.classificacao, res.custo, p.piso if p else None, p.inicial if p else None))
+        base = self.orc
+        return OrcamentoSalvo(
+            cliente=self.combo.currentText() if self.margem else "",
+            itens=itens, solicitante=self.solicitante.text().strip(),
+            endereco=self.endereco.text().strip(), data_entrega=self.entrega.text().strip(),
+            condicao_pagamento=self.condicao.currentText(), local_entrega=self.local.currentText(),
+            servicos=self.servicos.currentText(), aprovado_por=self.aprovado.text().strip(),
+            margem_cliente=self.margem.margem if self.margem else None,
+            id=base.id if base else None, versao=base.versao if base else 0,
+            numero=base.numero if base else "")
+
+    def salvar(self) -> OrcamentoSalvo | None:
+        self._resposta("Salvando…", None)
+        orc = self._da_tela()
+        pendentes = [r for r in self._resultados if r.estado in (ESCOLHER, NAO_ENCONTRADO)]
+        if pendentes:
+            self._resposta("✖ Não salvou: resolva os lotes com aviso (largura ou lote errado).",
+                           False)
+            return None
+        while True:
+            try:
+                salvo = self.repo_orc.salvar(orc, self.quem)
+                break
+            except OrcamentoInvalido as e:
+                self._resposta(f"✖ Não salvou: {e}", False)
+                return None
+            except ConflitoOrcamento as c:
+                versao = self._perguntar_conflito(c.atual)
+                if versao is None:
+                    self._resposta("✖ Não salvou: o orçamento foi alterado por outra pessoa.",
+                                   False)
+                    return None
+                orc.versao = versao
+            except Exception as e:  # noqa: BLE001 — erro inesperado nunca deixa a tela girando
+                self._resposta(f"✖ Não salvou: {e}", False)
+                return None
+        self.orc = salvo
+        self.lbl_numero.setText(salvo.numero)
+        self._resposta(f"✔ Salvo: orçamento {salvo.numero}", True)
+        return salvo
+
+    def _perguntar_conflito(self, atual: OrcamentoSalvo) -> int | None:
+        while True:
+            caixa = QMessageBox(self)
+            caixa.setWindowTitle("Alguém salvou antes de você")
+            caixa.setText(f"O orçamento {atual.numero} foi alterado por {atual.alterado_por}.")
+            ver = caixa.addButton("Ver o que foi salvo", QMessageBox.ActionRole)
+            por_cima = caixa.addButton("Salvar o meu por cima", QMessageBox.AcceptRole)
+            caixa.addButton("Voltar", QMessageBox.RejectRole)
+            caixa.exec()
+            if caixa.clickedButton() is ver:
+                QMessageBox.information(
+                    self, "O que foi salvo",
+                    f"Cliente: {atual.cliente}\nTotal: {dinheiro(atual.total)}\n"
+                    f"Por: {atual.alterado_por} em {atual.alterado_em}")
+                continue
+            return atual.versao if caixa.clickedButton() is por_cima else None
+
+    def abrir(self) -> None:
+        dlg = DialogoAbrir(self.repo_orc, self.quem, self.cores, self)
+        if dlg.exec() and dlg.escolhido:
+            self.carregar_orcamento(dlg.escolhido)
+
+    def carregar_orcamento(self, o: OrcamentoSalvo) -> None:
+        self.orc = o
+        self.lbl_numero.setText(o.numero)
+        if self.combo.findText(o.cliente) < 0:
+            self._carregar_clientes(o.cliente)
+        self.definir_cliente(o.cliente)
+        self.solicitante.setText(o.solicitante)
+        self.endereco.setText(o.endereco)
+        self.entrega.setText(o.data_entrega)
+        self.aprovado.setText(o.aprovado_por)
+        for combo, valor in ((self.condicao, o.condicao_pagamento), (self.local, o.local_entrega),
+                             (self.servicos, o.servicos)):
+            combo.setCurrentIndex(combo.findText(valor))
+        self._ocupado = True
+        for r in range(LINHAS):
+            for c in EDITAVEIS:
+                self.tabela.item(r, c).setText("")
+        for r, i in enumerate(o.itens[:LINHAS]):
+            self.tabela.item(r, C_LOTE).setText(i.lote)
+            if i.largura_digitada is not None:
+                self.tabela.item(r, C_LARG).setText(numero(i.largura_digitada, 1))
+            if i.kg is not None:
+                self.tabela.item(r, C_KG).setText(numero(i.kg, 3))
+            if i.negociado is not None:
+                self.tabela.item(r, C_NEG).setText(numero(i.negociado, 2))
+        self._ocupado = False
+        self._recalcular()
+        self._resposta(f"Orçamento {o.numero} aberto.", None)
+
+    def imprimir_capa(self) -> None:
+        sem_preco = [r for r, res in enumerate(self._resultados)
+                     if res.estado == OK and self._pedido(r).negociado is None]
+        if sem_preco:
+            return self._resposta("✖ Sem PDF: digite o preço negociado de todos os lotes.", False)
+        if any(r.abaixo_do_piso for r in self._resultados) and not self.aprovado.text().strip():
+            return self._resposta(
+                "✖ Sem PDF: há item abaixo do piso. Preencha \"Aprovado por\".", False)
+        if self.local.currentIndex() < 0:
+            return self._resposta("✖ Sem PDF: escolha o local de entrega.", False)
+        salvo = self.salvar()
+        if salvo is None:
+            return None
+        pasta_pdf = self.pasta / "orcamentos_pdf"
+        pasta_pdf.mkdir(parents=True, exist_ok=True)
+        nome = f"Orcamento {salvo.numero.replace('/', '-')} - {salvo.cliente}.pdf"
+        destino, _ = QFileDialog.getSaveFileName(
+            self, "Salvar a capa em PDF", str(pasta_pdf / nome), "PDF (*.pdf)")
+        if not destino:
+            return None
+        logo = self.pasta / "logo_mg_escuro.png"
+        try:
+            gerar_pdf(salvo, destino, logo if logo.is_file() else None)
+        except Exception as e:  # noqa: BLE001
+            return self._resposta(f"✖ Não gerou o PDF: {e}", False)
+        self._resposta(f"✔ PDF gerado: {Path(destino).name}", True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(destino))
+        return None
+
+    def novo(self) -> None:
+        if QMessageBox.question(self, "Novo orçamento",
+                                "Começar um orçamento novo? O que está na tela e não foi salvo "
+                                "se perde.") != QMessageBox.Yes:
             return
+        self.orc = None
+        self.lbl_numero.setText("novo")
+        for campo in (self.solicitante, self.endereco, self.entrega, self.aprovado):
+            campo.setText("")
+        self.condicao.setCurrentIndex(0)
+        self.local.setCurrentIndex(-1)
+        self.servicos.setCurrentIndex(0)
         self._ocupado = True
         for r in range(LINHAS):
             for c in EDITAVEIS:
                 self.tabela.item(r, c).setText("")
         self._ocupado = False
         self._recalcular()
-
-    def changeEvent(self, evento) -> None:  # noqa: N802
-        super().changeEvent(evento)
-        if evento.type() == QEvent.PaletteChange:
-            pass
+        self._resposta("", None)
 
 
 __all__ = ["JanelaPrincipal", "TEMAS"]
