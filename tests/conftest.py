@@ -51,3 +51,15 @@ def arquivo_margens(tmp_path):
     arq = tmp_path / "margens.xlsx"
     wb.save(arq)
     return arq
+
+
+@pytest.fixture(autouse=True)
+def _preferencias_isoladas(tmp_path, monkeypatch):
+    """Os testes nunca mexem nas preferências reais do Windows (tema, último estoque)."""
+    from PySide6.QtCore import QSettings
+
+    from orcamentos.interface import preferencias
+
+    monkeypatch.setattr(
+        preferencias, "_config",
+        lambda: QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat))

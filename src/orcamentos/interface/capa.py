@@ -32,7 +32,7 @@ def emissao_de(orc: OrcamentoSalvo) -> date:
         return date.today()
 
 
-def html_capa(orc: OrcamentoSalvo, logo: Path | None = None) -> str:
+def html_capa(orc: OrcamentoSalvo, logo: Path | None = None, teste: bool = False) -> str:
     linhas = ""
     for i in orc.itens:
         total = (i.kg or 0) * (i.negociado or 0)
@@ -42,6 +42,7 @@ def html_capa(orc: OrcamentoSalvo, logo: Path | None = None) -> str:
             f"<td align='right'>{numero(i.kg or 0, 0)}</td>"
             f"<td align='right'>{dinheiro(i.negociado or 0)}</td>"
             f"<td align='right'>{dinheiro(total)}</td></tr>")
+    aviso_teste = ("<br><b style='color:#c62828;'>VERSÃO DE TESTE — SEM VALOR</b>" if teste else "")
     img = f"<img src='{logo.as_posix()}' height='44'>" if logo and logo.is_file() else "<b>MG</b>"
     estilo_celula = "padding:5px; border-bottom:1px solid #cccccc;"
     return f"""
@@ -49,7 +50,7 @@ def html_capa(orc: OrcamentoSalvo, logo: Path | None = None) -> str:
 <table width="100%" cellspacing="0" cellpadding="0"><tr>
 <td width="25%">{img}</td>
 <td width="50%" align="center"><span style="font-size:17pt; font-weight:bold;">
-ORÇAMENTO · VENDAS DE SOBRAS</span><br>Estado de São Paulo</td>
+ORÇAMENTO · VENDAS DE SOBRAS</span><br>Estado de São Paulo{aviso_teste}</td>
 <td width="25%" align="right">Nº<br><span style="font-size:17pt; font-weight:bold;">
 {_e(orc.numero)}</span><br>Data: {emissao_de(orc):%d/%m/%Y}</td></tr></table>
 <hr style="border:2px solid #111111;">
@@ -88,7 +89,8 @@ Total: {dinheiro(orc.total)}</b></p>
 </body></html>"""
 
 
-def gerar_pdf(orc: OrcamentoSalvo, destino: str | Path, logo: Path | None = None) -> None:
+def gerar_pdf(orc: OrcamentoSalvo, destino: str | Path, logo: Path | None = None,
+              teste: bool = False) -> None:
     escritor = QPdfWriter(str(destino))
     escritor.setPageSize(QPageSize(QPageSize.A4))
     escritor.setPageOrientation(QPageLayout.Landscape)
@@ -96,6 +98,6 @@ def gerar_pdf(orc: OrcamentoSalvo, destino: str | Path, logo: Path | None = None
     escritor.setResolution(96)
     escritor.setTitle(f"Orçamento {orc.numero}")
     doc = QTextDocument()
-    doc.setHtml(html_capa(orc, logo))
+    doc.setHtml(html_capa(orc, logo, teste))
     doc.setPageSize(QSizeF(escritor.width(), escritor.height()))
     doc.print_(escritor)

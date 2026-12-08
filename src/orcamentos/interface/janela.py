@@ -112,6 +112,7 @@ class JanelaPrincipal(QMainWindow):
                  quem: str):
         super().__init__()
         self.repo, self.repo_orc, self.pasta, self.quem = repo, repo_orc, pasta, quem
+        self.teste = (pasta / "TESTE.txt").is_file()  # pasta de teste: dados não oficiais
         self.orc: OrcamentoSalvo | None = None  # orçamento salvo que está na tela (None = novo)
         self.indice: dict[str, list[LinhaEstoque]] = {}
         self.lotes_conhecidos: list[str] = []
@@ -119,7 +120,8 @@ class JanelaPrincipal(QMainWindow):
         self._ocupado = False
         self._resultados: list[ResultadoItem] = []
         self.tema_nome = preferencias.ler("tema", "escuro")
-        self.setWindowTitle(f"Orçamentos de sobras {__version__}")
+        sufixo = " — VERSÃO DE TESTE" if self.teste else ""
+        self.setWindowTitle(f"Orçamentos de sobras {__version__}{sufixo}")
         self._montar()
         _instalar_filtro_da_roda()
         self._aplicar_tema()
@@ -147,7 +149,7 @@ class JanelaPrincipal(QMainWindow):
         lay = QHBoxLayout(quadro)
         lay.setContentsMargins(22, 8, 22, 8)
         self.logo = QLabel()
-        titulo = QLabel("ORÇAMENTO · VENDAS DE SOBRAS")
+        titulo = QLabel("ORÇAMENTO · VENDAS DE SOBRAS" + (" — TESTE" if self.teste else ""))
         titulo.setObjectName("titulo")
         titulo.setAlignment(Qt.AlignCenter)
         modo = QLabel("Modo edição")
@@ -697,7 +699,7 @@ class JanelaPrincipal(QMainWindow):
             return None
         logo = self.pasta / "logo_mg_escuro.png"
         try:
-            gerar_pdf(salvo, destino, logo if logo.is_file() else None)
+            gerar_pdf(salvo, destino, logo if logo.is_file() else None, self.teste)
         except Exception as e:  # noqa: BLE001
             return self._resposta(f"✖ Não gerou o PDF: {e}", False)
         self._resposta(f"✔ PDF gerado: {Path(destino).name}", True)
