@@ -18,7 +18,8 @@ class ItemPedido:
     lote: str = ""
     largura: float | None = None
     kg: float | None = None
-    negociado: float | None = None  # R$/kg digitado pelo vendedor
+    negociado: float | None = None  # R$/kg fixo (uso interno/testes); a tela usa o desconto
+    desconto: float | None = None  # fração da base (custo + margem), digitada pelo vendedor
 
 
 TOLERANCIA_KG = 0.5  # pedir 95 kg de um lote com 94,992 kg não é erro
@@ -55,8 +56,15 @@ def calcular_linha(indice, item: ItemPedido, margem_cliente: float | None,
         aviso = f"Só há {x.disponivel:g} kg no estoque."
     if margem_cliente is None:
         return ResultadoItem(OK, aviso, x, escolha.candidatas, custo_unitario(x.preco, x.icms))
-    preco = calcular_item(x.preco, x.icms, margem_cliente, item.negociado, frete, fator_pagamento)
-    total = item.kg * item.negociado if item.kg and item.negociado else None
+    # Como na planilha: o negociado nasce igual ao preço inicial (+ margem negoc.) e o desconto
+    # digitado abate dele: negociado = inicial − base × desconto.
+    sem_desconto = calcular_item(x.preco, x.icms, margem_cliente, None, frete, fator_pagamento)
+    negociado = item.negociado
+    if negociado is None:
+        base = sem_desconto.custo * (1 + margem_cliente)
+        negociado = sem_desconto.inicial - base * (item.desconto or 0.0)
+    preco = calcular_item(x.preco, x.icms, margem_cliente, negociado, frete, fator_pagamento)
+    total = item.kg * negociado if item.kg and negociado else None
     return ResultadoItem(OK, aviso, x, escolha.candidatas, preco.custo, preco, total)
 
 

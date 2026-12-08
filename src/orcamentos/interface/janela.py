@@ -60,10 +60,10 @@ from orcamentos.regras.preco import FRETES, PRAZOS, fator_prazo, frete_por_kg
 
 LINHAS = 10  # a capa da planilha tem 10 lotes
 COLUNAS = ["Lote", "Largura", "Kg pedido", "Disp. kg", "Custo/kg", "Piso/kg", "Inicial/kg",
-           "Negociado/kg", "Margem", "Desconto", "Total", "Aviso"]
-(C_LOTE, C_LARG, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_MARG, C_DESC, C_TOTAL,
- C_AVISO) = range(12)
-EDITAVEIS = (C_LOTE, C_LARG, C_KG, C_NEG)
+           "Negociado/kg", "Desconto", "Total", "Aviso"]
+(C_LOTE, C_LARG, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_DESC, C_TOTAL,
+ C_AVISO) = range(11)
+EDITAVEIS = (C_LOTE, C_LARG, C_KG, C_DESC)
 OUTRO_CLIENTE = "+ Outro cliente"
 CONDICOES = list(PRAZOS)
 LOCAIS = list(FRETES)
@@ -83,7 +83,7 @@ def _instalar_filtro_da_roda() -> None:
 
 
 class EditorCelula(QStyledItemDelegate):
-    """Campo da célula: no lote sugere os lotes do estoque; no negociado mostra o preço inicial."""
+    """Campo da célula: no lote sugere os lotes do estoque; nos números alinha à direita."""
 
     def __init__(self, janela: JanelaPrincipal):
         super().__init__(janela.tabela)
@@ -100,10 +100,6 @@ class EditorCelula(QStyledItemDelegate):
             campo.setCompleter(sugestoes)
         else:
             campo.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        if index.column() == C_NEG:
-            ini = index.sibling(index.row(), C_INI).data(Qt.UserRole)
-            if ini:
-                campo.setPlaceholderText(numero(ini, 2))
         return campo
 
 
@@ -302,8 +298,8 @@ class JanelaPrincipal(QMainWindow):
         cab = t.horizontalHeader()
         cab.setSectionResizeMode(QHeaderView.Interactive)
         cab.setStretchLastSection(True)
-        larguras = (110, 80, 90, 80, 90, 90, 100, 110, 80, 80, 110)
-        for c, larg in zip(range(11), larguras, strict=True):
+        larguras = (110, 80, 90, 80, 90, 90, 100, 110, 90, 110)
+        for c, larg in zip(range(10), larguras, strict=True):
             t.setColumnWidth(c, larg)
         for r in range(LINHAS):
             for c in range(len(COLUNAS)):
@@ -444,20 +440,22 @@ class JanelaPrincipal(QMainWindow):
         return self.tabela.item(r, c).text()
 
     def _pedido(self, r: int) -> ItemPedido:
+        desconto = ler_numero(self._texto(r, C_DESC))  # digitado em %: 1,5 -> 1,5% da base
         return ItemPedido(self._texto(r, C_LOTE).strip(), ler_numero(self._texto(r, C_LARG)),
-                          ler_numero(self._texto(r, C_KG)), ler_numero(self._texto(r, C_NEG)))
+                          ler_numero(self._texto(r, C_KG)), None,
+                          None if desconto is None else desconto / 100)
 
     def preencher_linha(self, r: int, lote: str, largura: str = "", kg: str = "",
-                        negociado: str = "") -> None:
+                        desconto: str = "") -> None:
         self._ocupado = True
-        for c, v in ((C_LOTE, lote), (C_LARG, largura), (C_KG, kg), (C_NEG, negociado)):
+        for c, v in ((C_LOTE, lote), (C_LARG, largura), (C_KG, kg), (C_DESC, desconto)):
             self.tabela.item(r, c).setText(v)
         self._ocupado = False
         self._recalcular()
 
     def _padronizar_digitado(self) -> None:
         """Deixa o que foi digitado no formato brasileiro (1060 -> 1.060; 3.3 -> 3,30)."""
-        casas = {C_LARG: 1, C_KG: 3, C_NEG: 2}
+        casas = {C_LARG: 1, C_KG: 3, C_DESC: 2}
         for r in range(LINHAS):
             for c, n in casas.items():
                 item = self.tabela.item(r, c)
@@ -465,7 +463,9 @@ class JanelaPrincipal(QMainWindow):
                 if v is None:
                     continue
                 texto = numero(v, n)
-                if c != C_NEG and "," in texto:
+                if c == C_DESC:
+                    texto += "%"
+                elif "," in texto:
                     texto = texto.rstrip("0").rstrip(",")
                 if texto != item.text():
                     item.setText(texto)
@@ -492,21 +492,17 @@ class JanelaPrincipal(QMainWindow):
 
     def _mostrar_linha(self, r: int, item: ItemPedido, res: ResultadoItem) -> None:
         t, cores = self.tabela, self.cores
-        saidas = {c: "" for c in (C_DISP, C_CUSTO, C_PISO, C_INI, C_MARG, C_DESC, C_TOTAL, C_AVISO)}
+        saidas = {c: "" for c in (C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_TOTAL, C_AVISO)}
         destaque = res.estado in (ESCOLHER, NAO_ENCONTRADO) or res.abaixo_do_piso
         cor_marg = cores["aviso"] if res.abaixo_do_piso else cores["certo"]
-        ini = None
         if res.estado == OK:
             saidas[C_DISP] = numero(res.linha.disponivel, 0)
             saidas[C_CUSTO] = dinheiro(res.custo)
             if res.preco:
                 saidas[C_PISO] = dinheiro(res.preco.piso)
                 saidas[C_INI] = dinheiro(res.preco.inicial)
-                ini = res.preco.inicial
-                if res.preco.margem_real is not None:
-                    saidas[C_MARG] = percentual(res.preco.margem_real)
-                if res.preco.desconto is not None:
-                    saidas[C_DESC] = percentual(max(res.preco.desconto, 0.0), 2)
+                if res.preco.negociado is not None:
+                    saidas[C_NEG] = dinheiro(res.preco.negociado)
             if res.total is not None:
                 saidas[C_TOTAL] = dinheiro(res.total)
             if res.abaixo_do_piso:
@@ -525,12 +521,11 @@ class JanelaPrincipal(QMainWindow):
                 it.setText(saidas[c])
             it.setBackground(fundo)
             cor = cores["texto"]
-            if c in (C_MARG, C_DESC):
+            if c in (C_NEG, C_DESC):
                 cor = cor_marg
             elif c == C_AVISO:
                 cor = cores["aviso"]
             it.setForeground(QColor(cor))
-        t.item(r, C_INI).setData(Qt.UserRole, ini)
         dica = ""
         if res.estado == ESCOLHER:
             dica = "; ".join(f"{x.largura:g} mm ({x.disponivel:g} kg)" for x in res.candidatas)
@@ -583,8 +578,9 @@ class JanelaPrincipal(QMainWindow):
                 continue
             x, p = res.linha, res.preco
             itens.append(ItemSalvo(
-                x.lote, it.kg, it.negociado, it.largura, x.espessura, x.largura, x.acabamento,
-                x.classificacao, res.custo, p.piso if p else None, p.inicial if p else None))
+                x.lote, it.kg, p.negociado if p else None, it.largura, x.espessura, x.largura,
+                x.acabamento, x.classificacao, res.custo, p.piso if p else None,
+                p.inicial if p else None))
         base = self.orc
         return OrcamentoSalvo(
             cliente=self.combo.currentText() if self.margem else "",
@@ -671,17 +667,21 @@ class JanelaPrincipal(QMainWindow):
                 self.tabela.item(r, C_LARG).setText(numero(i.largura_digitada, 1))
             if i.kg is not None:
                 self.tabela.item(r, C_KG).setText(numero(i.kg, 3))
-            if i.negociado is not None:
-                self.tabela.item(r, C_NEG).setText(numero(i.negociado, 2))
+            base = (i.custo or 0) * (1 + (o.margem_cliente or 0))
+            if i.negociado is not None and i.inicial and base > 0:
+                desc = (i.inicial - i.negociado) / base * 100
+                if abs(desc) >= 0.005:
+                    self.tabela.item(r, C_DESC).setText(numero(desc, 2) + "%")
         self._ocupado = False
         self._recalcular()
         self._resposta(f"Orçamento {o.numero} aberto.", None)
 
     def imprimir_capa(self) -> None:
         sem_preco = [r for r, res in enumerate(self._resultados)
-                     if res.estado == OK and self._pedido(r).negociado is None]
+                     if res.estado == OK and (res.preco is None or res.preco.negociado is None)]
         if sem_preco:
-            return self._resposta("✖ Sem PDF: digite o preço negociado de todos os lotes.", False)
+            return self._resposta("✖ Sem PDF: sem margem do cliente não há preço negociado.",
+                                  False)
         if any(r.abaixo_do_piso for r in self._resultados) and not self.aprovado.text().strip():
             return self._resposta(
                 "✖ Sem PDF: há item abaixo do piso. Preencha \"Aprovado por\".", False)

@@ -11,11 +11,12 @@ from orcamentos.interface.estilo import aplicar_tema
 from orcamentos.interface.janela import (
     C_AVISO,
     C_CUSTO,
+    C_DESC,
     C_INI,
     C_KG,
     C_LARG,
     C_LOTE,
-    C_MARG,
+    C_NEG,
     C_PISO,
     C_TOTAL,
     JanelaPrincipal,
@@ -56,14 +57,24 @@ def test_preco_calculado_antes_da_negociacao(janela):
     janela.preencher_linha(0, "mg-1", "", "100")
     assert texto(janela, 0, C_PISO) == "R$ 2,60"  # 2,00 × 1,30
     assert texto(janela, 0, C_INI) == "R$ 2,68"  # 2,00 × 1,30 × 1,03
-    assert texto(janela, 0, C_TOTAL) == ""
+    # como na planilha: o negociado já nasce igual ao preço inicial e o total acompanha
+    assert texto(janela, 0, C_NEG) == "R$ 2,68" and texto(janela, 0, C_TOTAL) == "R$ 267,80"
+    assert texto(janela, 0, C_DESC) == ""
 
 
-def test_negociado_abaixo_do_piso_avisa_e_calcula_total(janela):
+def test_desconto_abate_do_negociado_e_do_total(janela):
     janela.definir_cliente("Cliente Teste")
-    janela.preencher_linha(0, "MG-1", "", "100", "2,50")
+    janela.preencher_linha(0, "MG-1", "", "100", "2")  # 2% da base de R$ 2,60
+    assert texto(janela, 0, C_DESC) == "2,00%"
+    assert texto(janela, 0, C_NEG) == "R$ 2,63"  # 2,678 − 2,60 × 0,02 = 2,626
+    assert texto(janela, 0, C_TOTAL) == "R$ 262,60" and texto(janela, 0, C_AVISO) == ""
+
+
+def test_desconto_acima_da_margem_de_negociacao_avisa(janela):
+    janela.definir_cliente("Cliente Teste")
+    janela.preencher_linha(0, "MG-1", "", "100", "5")  # o máximo é 3% (10% da margem de 30%)
     assert texto(janela, 0, C_AVISO) == "Abaixo do piso"
-    assert texto(janela, 0, C_MARG) == "25,0%" and texto(janela, 0, C_TOTAL) == "R$ 250,00"
+    assert texto(janela, 0, C_NEG) == "R$ 2,55" and texto(janela, 0, C_TOTAL) == "R$ 254,80"
     assert "abaixo do piso" in janela.faixa.text()
 
 
@@ -88,7 +99,7 @@ def test_pedido_quase_igual_ao_estoque_nao_avisa(janela):
 
 # ---------------------------------------------------------------- salvar, abrir e capa
 def test_salvar_sem_cliente_nao_salva_e_explica(janela):
-    janela.preencher_linha(0, "MG-1", "", "100", "3,00")
+    janela.preencher_linha(0, "MG-1", "", "100", "1")
     assert janela.salvar() is None
     assert "Escolha o cliente" in janela.retorno.texto()
 
@@ -101,7 +112,7 @@ def test_salvar_com_lote_pendente_nao_salva(janela):
 
 def test_salvar_da_numero_e_guarda_a_foto_do_estoque(janela):
     janela.definir_cliente("Cliente Teste")
-    janela.preencher_linha(0, "MG-1", "", "100", "3,00")
+    janela.preencher_linha(0, "MG-1", "", "100", "1")
     salvo = janela.salvar()
     assert salvo.numero.startswith("001/") and "Salvo" in janela.retorno.texto()
     assert janela.lbl_numero.text() == salvo.numero
@@ -113,7 +124,7 @@ def test_salvar_da_numero_e_guarda_a_foto_do_estoque(janela):
 def test_abrir_devolve_o_que_foi_salvo(janela):
     janela.definir_cliente("Cliente Teste")
     janela.solicitante.setText("Beto")
-    janela.preencher_linha(0, "MG-2", "80", "50", "6,00")
+    janela.preencher_linha(0, "MG-2", "80", "50", "1")
     salvo = janela.salvar()
     janela.orc = None
     janela.solicitante.setText("")
@@ -121,18 +132,18 @@ def test_abrir_devolve_o_que_foi_salvo(janela):
     janela.carregar_orcamento(salvo)
     assert janela.solicitante.text() == "Beto"
     assert texto(janela, 0, C_LOTE) == "MG-2" and texto(janela, 0, C_LARG) == "80"
+    assert texto(janela, 0, C_DESC) == "1,00%"  # o desconto volta do preço negociado salvo
 
 
-def test_pdf_exige_preco_negociado_em_todos_os_lotes(janela):
-    janela.definir_cliente("Cliente Teste")
-    janela.preencher_linha(0, "MG-1", "", "100")  # sem negociado
+def test_pdf_sem_cliente_nao_tem_preco(janela):
+    janela.preencher_linha(0, "MG-1", "", "100")  # sem cliente: sem margem, sem preço
     janela.imprimir_capa()
-    assert "preço negociado" in janela.retorno.texto()
+    assert "Sem PDF" in janela.retorno.texto()
 
 
 def test_pdf_exige_aprovador_quando_abaixo_do_piso(janela):
     janela.definir_cliente("Cliente Teste")
-    janela.preencher_linha(0, "MG-1", "", "100", "2,50")  # piso é 2,60
+    janela.preencher_linha(0, "MG-1", "", "100", "5")  # piso é 2,60
     janela.imprimir_capa()
     assert "Aprovado por" in janela.retorno.texto()
 
@@ -146,6 +157,6 @@ def test_pdf_gera_o_arquivo(janela, tmp_path, monkeypatch):
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda *_: True)
     janela.definir_cliente("Cliente Teste")
     janela.local.setCurrentIndex(3)
-    janela.preencher_linha(0, "MG-1", "", "100", "3,00")
+    janela.preencher_linha(0, "MG-1", "", "100", "1")
     janela.imprimir_capa()
     assert destino.read_bytes().startswith(b"%PDF") and "PDF gerado" in janela.retorno.texto()
