@@ -1,12 +1,17 @@
-"""Cálculo do preço de venda da matéria-prima (decisões do usuário, 2026-12-07).
+"""Cálculo do preço de venda da matéria-prima (igual à aba Critérios da planilha, 2026-12-08).
 
-  custo        = preço unitário do estoque × fator do ICMS de entrada
-  piso         = custo × (1 + margem do cliente)             (menor preço sem aviso)
-  preço inicial= custo × (1 + margem + 10% DA margem)        (a folga de desconto do vendedor)
-  preço negociado = digitado pelo vendedor; abaixo do piso => aviso amarelo, mas segue.
+  custo         = preço unitário do estoque × fator do ICMS de entrada
+  base          = custo × (1 + margem do cliente)
+  piso_bruto    = (base + frete R$/kg) × fator da condição de pagamento
+  margem de negociação = 10% da margem do cliente (folga de desconto do vendedor)
+  preço inicial = piso_bruto × (1 + margem de negociação)
+  desconto      = (preço inicial − preço negociado) ÷ base 
+  piso          = preço inicial − base × margem de negociação  (desconto máximo)
+  preço negociado = digitado pelo vendedor; abaixo do piso (desconto acima do permitido)
+                    => aviso amarelo, mas segue.
 
-Frete, serviço e condição de pagamento entram só depois do fechamento (etapa futura).
-Não há ICMS no preço de venda. O IPI não entra no custo (igual à planilha antiga).
+Sem frete e à vista, o piso é igual a custo × (1 + margem). Não há ICMS no preço de venda.
+O IPI não entra no custo. Serviço e tabela de quantidade ficam de fora (a planilha não os usa).
 """
 
 from __future__ import annotations
@@ -15,6 +20,25 @@ from dataclasses import dataclass
 
 PIS_COFINS = 0.0925
 FOLGA_DESCONTO = 0.10  # 10% da margem do cliente
+TOLERANCIA = 0.005  # meio centavo por kg: arredondar o preço não vira aviso
+
+# Tabelas da aba Critérios (frete em R$/kg; fator da condição de pagamento).
+FRETES = {
+    "0 - Sem Frete": 0.0, "1 - ABC Paulista": 0.006, "2 - Região Metropolitana": 0.008,
+    "3 - Interior / Litoral": 0.010, "4 - Outro Estado": 0.012,
+}
+PRAZOS = {
+    "À vista": 1.0, "15 dias": 1.002, "28 dias": 1.005, "60 dias": 1.010,
+    "90 dias": 1.015, "120 dias": 1.020,
+}
+
+
+def frete_por_kg(local: str) -> float:
+    return FRETES.get(local, 0.0)  # local ainda não escolhido = sem frete
+
+
+def fator_prazo(condicao: str) -> float:
+    return PRAZOS.get(condicao, 1.0)
 
 
 def fator_icms(icms_pct: float) -> float:
@@ -36,20 +60,26 @@ def margem_com_folga(margem: float) -> float:
 @dataclass(frozen=True)
 class PrecoItem:
     custo: float  # R$/kg
-    piso: float  # R$/kg: custo × (1 + margem do cliente)
-    inicial: float  # R$/kg: custo × (1 + margem com folga)
+    piso: float  # R$/kg: menor preço sem aviso (desconto máximo aplicado)
+    inicial: float  # R$/kg: preço inicial, sem desconto
     negociado: float | None
     margem_real: float | None  # do preço negociado, sobre o custo
     abaixo_do_piso: bool
+    desconto: float | None = None  # do preço negociado, sobre a base (custo + margem)
+    desconto_maximo: float = 0.0  # = margem de negociação
 
 
 def calcular_item(
-    preco_unit: float, icms_pct: float, margem_cliente: float, negociado: float | None = None
+    preco_unit: float, icms_pct: float, margem_cliente: float, negociado: float | None = None,
+    frete: float = 0.0, fator_pagamento: float = 1.0,
 ) -> PrecoItem:
     custo = custo_unitario(preco_unit, icms_pct)
-    piso = custo * (1 + margem_cliente)
-    inicial = custo * (1 + margem_com_folga(margem_cliente))
+    base = custo * (1 + margem_cliente)
+    folga = FOLGA_DESCONTO * abs(margem_cliente)
+    inicial = (base + frete) * fator_pagamento * (1 + folga)
+    piso = inicial - base * folga
     if negociado is None or custo <= 0:
-        return PrecoItem(custo, piso, inicial, negociado, None, False)
+        return PrecoItem(custo, piso, inicial, negociado, None, False, None, folga)
+    desconto = (inicial - negociado) / base if base else None
     return PrecoItem(custo, piso, inicial, negociado, negociado / custo - 1,
-                     negociado < piso - 1e-9)
+                     negociado < piso - TOLERANCIA, desconto, folga)

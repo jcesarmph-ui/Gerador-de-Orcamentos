@@ -45,7 +45,7 @@ def test_preco_antes_da_negociacao(indice):
     assert r.estado == OK
     assert r.preco.custo == pytest.approx(2.0)
     assert r.preco.piso == pytest.approx(2.6)
-    assert r.preco.inicial == pytest.approx(2.0 * 1.33)
+    assert r.preco.inicial == pytest.approx(2.0 * 1.30 * 1.03)
     assert r.total is None and not r.abaixo_do_piso
 
 

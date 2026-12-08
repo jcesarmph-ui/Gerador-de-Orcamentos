@@ -56,17 +56,17 @@ from orcamentos.regras.orcamento import (
     calcular_linha,
     resumir,
 )
-from orcamentos.regras.preco import margem_com_folga
+from orcamentos.regras.preco import FRETES, PRAZOS, fator_prazo, frete_por_kg
 
 LINHAS = 10  # a capa da planilha tem 10 lotes
 COLUNAS = ["Lote", "Largura", "Kg pedido", "Disp. kg", "Custo/kg", "Piso/kg", "Inicial/kg",
-           "Negociado/kg", "Margem", "Total", "Aviso"]
-C_LOTE, C_LARG, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_MARG, C_TOTAL, C_AVISO = range(11)
+           "Negociado/kg", "Margem", "Desconto", "Total", "Aviso"]
+(C_LOTE, C_LARG, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_MARG, C_DESC, C_TOTAL,
+ C_AVISO) = range(12)
 EDITAVEIS = (C_LOTE, C_LARG, C_KG, C_NEG)
 OUTRO_CLIENTE = "+ Outro cliente"
-CONDICOES = ["À vista", "15 dias", "28 dias", "60 dias", "90 dias", "120 dias"]
-LOCAIS = ["0 - Sem Frete", "1 - ABC Paulista", "2 - Região Metropolitana",
-          "3 - Interior / Litoral", "4 - Outro Estado"]
+CONDICOES = list(PRAZOS)
+LOCAIS = list(FRETES)
 SERVICOS = ["Não", "Sim"]
 
 
@@ -264,7 +264,7 @@ class JanelaPrincipal(QMainWindow):
         self.lbl_numero = QLabel("novo")
         self.lbl_numero.setObjectName("destaque")
         linha([("Cliente", self.combo, 3), ("Margem do cliente", caixa_m, 2),
-               ("Preço inicial usa", self.lbl_inicial, 3), ("Orçamento nº", self.lbl_numero, 1)])
+               ("Margem de negociação", self.lbl_inicial, 3), ("Orçamento nº", self.lbl_numero, 1)])
 
         self.solicitante = QLineEdit()
         self.endereco = QLineEdit()
@@ -274,6 +274,8 @@ class JanelaPrincipal(QMainWindow):
         self.local = QComboBox()
         self.local.addItems(LOCAIS)
         self.local.setCurrentIndex(-1)
+        self.condicao.currentIndexChanged.connect(lambda _i: self._recalcular())
+        self.local.currentIndexChanged.connect(lambda _i: self._recalcular())
         self.servicos = QComboBox()
         self.servicos.addItems(SERVICOS)
         self.aprovado = QLineEdit()
@@ -298,7 +300,8 @@ class JanelaPrincipal(QMainWindow):
         cab = t.horizontalHeader()
         cab.setSectionResizeMode(QHeaderView.Interactive)
         cab.setStretchLastSection(True)
-        for c, larg in zip(range(10), (130, 90, 100, 90, 100, 100, 110, 130, 90, 130), strict=True):
+        larguras = (130, 90, 100, 90, 100, 100, 110, 130, 90, 100, 130)
+        for c, larg in zip(range(11), larguras, strict=True):
             t.setColumnWidth(c, larg)
         for r in range(LINHAS):
             for c in range(len(COLUNAS)):
@@ -419,8 +422,8 @@ class JanelaPrincipal(QMainWindow):
         if self.margem:
             self.lbl_margem.setText(percentual(self.margem.margem, 2))
             self.lbl_inicial.setText(
-                f"{percentual(margem_com_folga(self.margem.margem), 2)}  "
-                "(margem + 10% dela)")
+                f"{percentual(abs(self.margem.margem) / 10, 2)}  (10% da margem; "
+                "desconto máximo)")
         else:
             self.lbl_margem.setText("—")
             self.lbl_inicial.setText("—")
@@ -476,7 +479,8 @@ class JanelaPrincipal(QMainWindow):
             self._resultados = []
             for r in range(LINHAS):
                 item = self._pedido(r)
-                res = calcular_linha(self.indice, item, m)
+                res = calcular_linha(self.indice, item, m, frete_por_kg(self.local.currentText()),
+                                     fator_prazo(self.condicao.currentText()))
                 self._resultados.append(res)
                 pares.append((item, res))
                 self._mostrar_linha(r, item, res)
@@ -486,7 +490,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _mostrar_linha(self, r: int, item: ItemPedido, res: ResultadoItem) -> None:
         t, cores = self.tabela, self.cores
-        saidas = {c: "" for c in (C_DISP, C_CUSTO, C_PISO, C_INI, C_MARG, C_TOTAL, C_AVISO)}
+        saidas = {c: "" for c in (C_DISP, C_CUSTO, C_PISO, C_INI, C_MARG, C_DESC, C_TOTAL, C_AVISO)}
         destaque = res.estado in (ESCOLHER, NAO_ENCONTRADO) or res.abaixo_do_piso
         cor_marg = cores["aviso"] if res.abaixo_do_piso else cores["certo"]
         ini = None
@@ -499,10 +503,12 @@ class JanelaPrincipal(QMainWindow):
                 ini = res.preco.inicial
                 if res.preco.margem_real is not None:
                     saidas[C_MARG] = percentual(res.preco.margem_real)
+                if res.preco.desconto is not None:
+                    saidas[C_DESC] = percentual(max(res.preco.desconto, 0.0), 2)
             if res.total is not None:
                 saidas[C_TOTAL] = dinheiro(res.total)
             if res.abaixo_do_piso:
-                saidas[C_AVISO] = "Abaixo do piso"
+                saidas[C_AVISO] = "Abaixo do piso (desconto acima da margem de negociação)"
             elif res.mensagem:
                 saidas[C_AVISO] = res.mensagem
                 destaque = True
@@ -517,7 +523,7 @@ class JanelaPrincipal(QMainWindow):
                 it.setText(saidas[c])
             it.setBackground(fundo)
             cor = cores["texto"]
-            if c == C_MARG:
+            if c in (C_MARG, C_DESC):
                 cor = cor_marg
             elif c == C_AVISO:
                 cor = cores["aviso"]

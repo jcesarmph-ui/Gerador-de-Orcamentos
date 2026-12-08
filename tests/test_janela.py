@@ -55,14 +55,14 @@ def test_preco_calculado_antes_da_negociacao(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "mg-1", "", "100")
     assert texto(janela, 0, C_PISO) == "R$ 2,60"  # 2,00 × 1,30
-    assert texto(janela, 0, C_INI) == "R$ 2,66"  # 2,00 × 1,33
+    assert texto(janela, 0, C_INI) == "R$ 2,68"  # 2,00 × 1,30 × 1,03
     assert texto(janela, 0, C_TOTAL) == ""
 
 
 def test_negociado_abaixo_do_piso_avisa_e_calcula_total(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "MG-1", "", "100", "2,50")
-    assert texto(janela, 0, C_AVISO) == "Abaixo do piso"
+    assert texto(janela, 0, C_AVISO) == "Abaixo do piso (desconto acima da margem de negociação)"
     assert texto(janela, 0, C_MARG) == "25,0%" and texto(janela, 0, C_TOTAL) == "R$ 250,00"
     assert "abaixo do piso" in janela.faixa.text()
 

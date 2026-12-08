@@ -41,7 +41,8 @@ class ResultadoItem:
         return bool(self.preco and self.preco.abaixo_do_piso)
 
 
-def calcular_linha(indice, item: ItemPedido, margem_cliente: float | None) -> ResultadoItem:
+def calcular_linha(indice, item: ItemPedido, margem_cliente: float | None,
+                   frete: float = 0.0, fator_pagamento: float = 1.0) -> ResultadoItem:
     if not item.lote.strip():
         return ResultadoItem(VAZIO)
     escolha = escolher_linha(indice, item.lote, item.largura, item.kg)
@@ -54,7 +55,7 @@ def calcular_linha(indice, item: ItemPedido, margem_cliente: float | None) -> Re
         aviso = f"Só há {x.disponivel:g} kg no estoque."
     if margem_cliente is None:
         return ResultadoItem(OK, aviso, x, escolha.candidatas, custo_unitario(x.preco, x.icms))
-    preco = calcular_item(x.preco, x.icms, margem_cliente, item.negociado)
+    preco = calcular_item(x.preco, x.icms, margem_cliente, item.negociado, frete, fator_pagamento)
     total = item.kg * item.negociado if item.kg and item.negociado else None
     return ResultadoItem(OK, aviso, x, escolha.candidatas, preco.custo, preco, total)
 

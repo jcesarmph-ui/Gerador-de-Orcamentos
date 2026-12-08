@@ -36,7 +36,6 @@ from orcamentos.dados.repositorio_orcamentos import (
 from orcamentos.interface.componentes import RetornoSalvar
 from orcamentos.interface.tema_icones import por_icone
 from orcamentos.regras.numeros import dinheiro, ler_numero, numero, percentual
-from orcamentos.regras.preco import margem_com_folga
 
 
 def _quando(iso: str) -> str:
@@ -104,8 +103,8 @@ class DialogoMargem(QDialog):
         v = ler_numero(self.margem.text())
         self.previa.setText(
             "" if v is None else
-            f"O preço inicial vai usar {percentual(margem_com_folga(v / 100))} "
-            "(a margem + 10% dela).")
+            f"A margem de negociação (desconto máximo) será {percentual(abs(v) / 1000)}, "
+            "10% da margem.")
 
     def _erro(self, texto: str) -> None:
         self.retorno.mostrar(texto, False, getattr(self.parent(), "cores", None))
