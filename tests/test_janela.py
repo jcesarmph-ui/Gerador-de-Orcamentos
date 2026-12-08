@@ -160,3 +160,29 @@ def test_pdf_gera_o_arquivo(janela, tmp_path, monkeypatch):
     janela.preencher_linha(0, "MG-1", "", "100", "1")
     janela.imprimir_capa()
     assert destino.read_bytes().startswith(b"%PDF") and "PDF gerado" in janela.retorno.texto()
+
+
+def test_colunas_do_estoque_preenchem_sozinhas(janela):
+    from orcamentos.interface.janela import C_CLASS, C_COMP, C_DUR, C_ESP
+
+    janela.preencher_linha(0, "MG-1", "", "100")
+    # a planilha fictícia só tem espessura e classificação (comprimento e dureza ficam vazios)
+    assert texto(janela, 0, C_ESP) == "1,5" and texto(janela, 0, C_CLASS) == "1006"
+    assert texto(janela, 0, C_COMP) == "" and texto(janela, 0, C_DUR) == ""
+    janela.preencher_linha(0, "", "", "")
+    assert not any(texto(janela, 0, c) for c in (C_ESP, C_COMP, C_DUR, C_CLASS))
+
+
+def test_desfazer_e_refazer(janela):
+    assert not janela.btn_desfazer.isEnabled()
+    janela.preencher_linha(0, "MG-1", "", "100")
+    janela.preencher_linha(0, "MG-1", "", "250")
+    assert texto(janela, 0, C_KG) == "250"
+    janela.desfazer()
+    assert texto(janela, 0, C_KG) == "100" and texto(janela, 0, C_CUSTO) == "R$ 2,00"
+    janela.desfazer()
+    assert texto(janela, 0, C_LOTE) == "" and not janela.btn_desfazer.isEnabled()
+    assert janela.btn_refazer.isEnabled()
+    janela.refazer()
+    janela.refazer()
+    assert texto(janela, 0, C_KG) == "250" and not janela.btn_refazer.isEnabled()

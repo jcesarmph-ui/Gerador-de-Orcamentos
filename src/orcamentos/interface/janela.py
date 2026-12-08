@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -59,10 +59,13 @@ from orcamentos.regras.orcamento import (
 from orcamentos.regras.preco import FRETES, PRAZOS, fator_prazo, frete_por_kg
 
 LINHAS = 10  # a capa da planilha tem 10 lotes
-COLUNAS = ["Lote", "Largura", "Kg pedido", "Disp. kg", "Custo/kg", "Piso/kg", "Inicial/kg",
-           "Negociado/kg", "Desconto", "Total", "Aviso"]
-(C_LOTE, C_LARG, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_DESC, C_TOTAL,
- C_AVISO) = range(11)
+COLUNAS = ["Lote", "Largura", "Espessura", "Comprimento", "Dureza", "Classificação", "Kg pedido",
+           "Disp. kg", "Custo/kg", "Piso/kg", "Inicial/kg", "Negociado/kg", "Desconto", "Total",
+           "Aviso"]
+(C_LOTE, C_LARG, C_ESP, C_COMP, C_DUR, C_CLASS, C_KG, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG,
+ C_DESC, C_TOTAL, C_AVISO) = range(15)
+PREENCHIDAS = (C_ESP, C_COMP, C_DUR, C_CLASS)  # preenchem sozinhas a partir do lote
+MAX_DESFAZER = 100
 EDITAVEIS = (C_LOTE, C_LARG, C_KG, C_DESC)
 OUTRO_CLIENTE = "+ Outro cliente"
 CONDICOES = list(PRAZOS)
@@ -80,6 +83,13 @@ def _instalar_filtro_da_roda() -> None:
     if _FILTRO is None or _FILTRO.parent() is not app:
         _FILTRO = FiltroRodaDoMouse(app)
         app.installEventFilter(_FILTRO)
+
+
+def _medida(v: float) -> str:
+    """Medida no formato brasileiro, sem zeros sobrando (3 -> 3; 3.15 -> 3,15; 0 -> vazio)."""
+    if not v:
+        return ""
+    return numero(v, 2).rstrip("0").rstrip(",")
 
 
 class EditorCelula(QStyledItemDelegate):
@@ -115,6 +125,8 @@ class JanelaPrincipal(QMainWindow):
         self.margem: Margem | None = None
         self._ocupado = False
         self._resultados: list[ResultadoItem] = []
+        self._historico: list[list[tuple[str, ...]]] = []  # fotos da tabela, para Desfazer
+        self._refeitos: list[list[tuple[str, ...]]] = []
         self.tema_nome = preferencias.ler("tema", "escuro")
         sufixo = " — VERSÃO DE TESTE" if self.teste else ""
         self.setWindowTitle(f"Orçamentos de sobras {__version__}{sufixo}")
@@ -123,6 +135,7 @@ class JanelaPrincipal(QMainWindow):
         self._aplicar_tema()
         self._carregar_clientes()
         self._recalcular()
+        self.zerar_historico()
 
     # ------------------------------------------------------------------ montagem
     def _montar(self) -> None:
@@ -210,6 +223,15 @@ class JanelaPrincipal(QMainWindow):
         lay.addLayout(rodape)
         acoes = QHBoxLayout()
         self.retorno = RetornoSalvar()  # resposta do SALVAR, ao lado do botão
+        self.btn_desfazer = QPushButton("Desfazer")
+        self.btn_desfazer.setToolTip("Desfazer a última mudança na tabela (Ctrl+Z)")
+        self.btn_desfazer.clicked.connect(self.desfazer)
+        self.btn_refazer = QPushButton("Refazer")
+        self.btn_refazer.setToolTip("Refazer o que foi desfeito (Ctrl+Y)")
+        self.btn_refazer.clicked.connect(self.refazer)
+        QShortcut(QKeySequence.Undo, self, self.desfazer)
+        QShortcut(QKeySequence.Redo, self, self.refazer)
+        QShortcut(QKeySequence("Ctrl+Y"), self, self.refazer)
         self.btn_abrir = QPushButton("Abrir orçamento")
         self.btn_abrir.clicked.connect(self.abrir)
         self.btn_pdf = QPushButton("Imprimir capa (PDF)")
@@ -218,7 +240,8 @@ class JanelaPrincipal(QMainWindow):
         self.btn_salvar.setObjectName("principal")
         self.btn_salvar.clicked.connect(self.salvar)
         acoes.addWidget(self.retorno, 1)
-        for b in (self.btn_abrir, self.btn_pdf, self.btn_salvar):
+        for b in (self.btn_desfazer, self.btn_refazer, self.btn_abrir, self.btn_pdf,
+                  self.btn_salvar):
             acoes.addWidget(b)
         lay.addLayout(acoes)
         return lay
@@ -295,18 +318,19 @@ class JanelaPrincipal(QMainWindow):
                           | QAbstractItemView.EditKeyPressed | QAbstractItemView.AnyKeyPressed)
         t.setItemDelegate(EditorCelula(self))
         t.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        t.setWordWrap(False)
         cab = t.horizontalHeader()
         cab.setSectionResizeMode(QHeaderView.Interactive)
         cab.setStretchLastSection(True)
-        larguras = (110, 80, 90, 80, 90, 90, 100, 110, 90, 110)
-        for c, larg in zip(range(10), larguras, strict=True):
+        larguras = (110, 80, 90, 105, 70, 230, 90, 80, 90, 90, 100, 110, 90, 110)
+        for c, larg in zip(range(14), larguras, strict=True):
             t.setColumnWidth(c, larg)
         for r in range(LINHAS):
             for c in range(len(COLUNAS)):
                 item = QTableWidgetItem("")
                 if c not in EDITAVEIS:
                     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
-                if c not in (C_LOTE, C_AVISO):
+                if c not in (C_LOTE, C_CLASS, C_AVISO):
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 t.setItem(r, c, item)
         t.itemChanged.connect(lambda _i: self._recalcular())
@@ -331,6 +355,8 @@ class JanelaPrincipal(QMainWindow):
         por_icone(self.btn_estoque, "refresh", t["titulo"])
         por_icone(self.btn_margens, "download", t["titulo"])
         por_icone(self.btn_novo, "add", t["titulo"])
+        por_icone(self.btn_desfazer, "undo", t["titulo"])
+        por_icone(self.btn_refazer, "redo", t["titulo"])
         por_icone(self.btn_abrir, "edit", t["titulo"])
         por_icone(self.btn_pdf, "picture_as_pdf", t["titulo"])
         if hasattr(self, "tabela"):
@@ -476,6 +502,7 @@ class JanelaPrincipal(QMainWindow):
         self._ocupado = True
         try:
             self._padronizar_digitado()
+            self._guardar_foto()
             m = self.margem.margem if self.margem else None
             pares = []
             self._resultados = []
@@ -490,12 +517,68 @@ class JanelaPrincipal(QMainWindow):
         finally:
             self._ocupado = False
 
+    # ------------------------------------------------------------------ desfazer / refazer
+    def _foto(self) -> list[tuple[str, ...]]:
+        return [tuple(self._texto(r, c) for c in EDITAVEIS) for r in range(LINHAS)]
+
+    def _guardar_foto(self) -> None:
+        """Chamado a cada mudança na tabela: guarda o estado para o Desfazer."""
+        foto = self._foto()
+        if self._historico and self._historico[-1] == foto:
+            return
+        self._historico.append(foto)
+        del self._historico[:-MAX_DESFAZER]
+        self._refeitos.clear()
+        self._atualizar_desfazer()
+
+    def zerar_historico(self) -> None:
+        """Orçamento novo/aberto: o Desfazer recomeça daqui."""
+        self._historico = [self._foto()]
+        self._refeitos.clear()
+        self._atualizar_desfazer()
+
+    def _atualizar_desfazer(self) -> None:
+        self.btn_desfazer.setEnabled(len(self._historico) > 1)
+        self.btn_refazer.setEnabled(bool(self._refeitos))
+
+    def _restaurar(self, foto: list[tuple[str, ...]]) -> None:
+        self._ocupado = True
+        for r, linha in enumerate(foto):
+            for c, v in zip(EDITAVEIS, linha, strict=True):
+                self.tabela.item(r, c).setText(v)
+        self._ocupado = False
+        hist, ref = self._historico, self._refeitos
+        self._recalcular()  # não cria foto nova: o estado já é igual ao do histórico
+        self._historico, self._refeitos = hist, ref
+        self._atualizar_desfazer()
+
+    def desfazer(self) -> None:
+        if self.tabela.state() == QAbstractItemView.EditingState:
+            return  # digitando numa célula: Ctrl+Z desfaz o texto da própria célula
+        if len(self._historico) < 2:
+            return
+        self._refeitos.append(self._historico.pop())
+        self._restaurar(self._historico[-1])
+
+    def refazer(self) -> None:
+        if not self._refeitos:
+            return
+        foto = self._refeitos.pop()
+        self._historico.append(foto)
+        self._restaurar(foto)
+
     def _mostrar_linha(self, r: int, item: ItemPedido, res: ResultadoItem) -> None:
         t, cores = self.tabela, self.cores
-        saidas = {c: "" for c in (C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_TOTAL, C_AVISO)}
+        saidas = {c: "" for c in (*PREENCHIDAS, C_DISP, C_CUSTO, C_PISO, C_INI, C_NEG, C_TOTAL,
+                                  C_AVISO)}
         destaque = res.estado in (ESCOLHER, NAO_ENCONTRADO) or res.abaixo_do_piso
         cor_marg = cores["aviso"] if res.abaixo_do_piso else cores["certo"]
         if res.estado == OK:
+            x = res.linha
+            saidas[C_ESP] = _medida(x.espessura)
+            saidas[C_COMP] = _medida(x.comprimento)
+            saidas[C_DUR] = _medida(x.dureza)
+            saidas[C_CLASS] = x.classificacao
             saidas[C_DISP] = numero(res.linha.disponivel, 0)
             saidas[C_CUSTO] = dinheiro(res.custo)
             if res.preco:
@@ -674,6 +757,7 @@ class JanelaPrincipal(QMainWindow):
                     self.tabela.item(r, C_DESC).setText(numero(desc, 2) + "%")
         self._ocupado = False
         self._recalcular()
+        self.zerar_historico()
         self._resposta(f"Orçamento {o.numero} aberto.", None)
 
     def imprimir_capa(self) -> None:
@@ -724,6 +808,7 @@ class JanelaPrincipal(QMainWindow):
                 self.tabela.item(r, c).setText("")
         self._ocupado = False
         self._recalcular()
+        self.zerar_historico()
         self._resposta("", None)
 
 
