@@ -90,20 +90,20 @@ def test_pedido_quase_igual_ao_estoque_nao_avisa(janela):
 def test_salvar_sem_cliente_nao_salva_e_explica(janela):
     janela.preencher_linha(0, "MG-1", "", "100", "3,00")
     assert janela.salvar() is None
-    assert "Escolha o cliente" in janela.retorno.text()
+    assert "Escolha o cliente" in janela.retorno.texto()
 
 
 def test_salvar_com_lote_pendente_nao_salva(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "MG-2", "", "50")  # lote repetido sem largura
-    assert janela.salvar() is None and "resolva" in janela.retorno.text()
+    assert janela.salvar() is None and "resolva" in janela.retorno.texto()
 
 
 def test_salvar_da_numero_e_guarda_a_foto_do_estoque(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "MG-1", "", "100", "3,00")
     salvo = janela.salvar()
-    assert salvo.numero.startswith("001/") and "✔" in janela.retorno.text()
+    assert salvo.numero.startswith("001/") and "Salvo" in janela.retorno.texto()
     assert janela.lbl_numero.text() == salvo.numero
     assert salvo.itens[0].custo == 2.0 and salvo.itens[0].piso == pytest.approx(2.6)
     segundo = janela.salvar()  # salvar de novo atualiza o mesmo, não cria outro número
@@ -127,14 +127,14 @@ def test_pdf_exige_preco_negociado_em_todos_os_lotes(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "MG-1", "", "100")  # sem negociado
     janela.imprimir_capa()
-    assert "preço negociado" in janela.retorno.text()
+    assert "preço negociado" in janela.retorno.texto()
 
 
 def test_pdf_exige_aprovador_quando_abaixo_do_piso(janela):
     janela.definir_cliente("Cliente Teste")
     janela.preencher_linha(0, "MG-1", "", "100", "2,50")  # piso é 2,60
     janela.imprimir_capa()
-    assert "Aprovado por" in janela.retorno.text()
+    assert "Aprovado por" in janela.retorno.texto()
 
 
 def test_pdf_gera_o_arquivo(janela, tmp_path, monkeypatch):
@@ -148,4 +148,4 @@ def test_pdf_gera_o_arquivo(janela, tmp_path, monkeypatch):
     janela.local.setCurrentIndex(3)
     janela.preencher_linha(0, "MG-1", "", "100", "3,00")
     janela.imprimir_capa()
-    assert destino.read_bytes().startswith(b"%PDF") and "✔ PDF gerado" in janela.retorno.text()
+    assert destino.read_bytes().startswith(b"%PDF") and "PDF gerado" in janela.retorno.texto()

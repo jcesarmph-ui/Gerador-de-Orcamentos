@@ -41,7 +41,7 @@ from orcamentos.dados.repositorio_orcamentos import (
 )
 from orcamentos.interface import preferencias
 from orcamentos.interface.capa import gerar_pdf
-from orcamentos.interface.componentes import FiltroRodaDoMouse
+from orcamentos.interface.componentes import FiltroRodaDoMouse, RetornoSalvar
 from orcamentos.interface.dialogos import DialogoAbrir, DialogoMargem
 from orcamentos.interface.estilo import TEMAS, aplicar_tema
 from orcamentos.interface.tema_icones import icone, por_icone
@@ -211,8 +211,7 @@ class JanelaPrincipal(QMainWindow):
         rodape.addWidget(self.lbl_total)
         lay.addLayout(rodape)
         acoes = QHBoxLayout()
-        self.retorno = QLabel("")  # resposta do SALVAR, ao lado do botão
-        self.retorno.setWordWrap(True)
+        self.retorno = RetornoSalvar()  # resposta do SALVAR, ao lado do botão
         self.btn_abrir = QPushButton("Abrir orçamento")
         self.btn_abrir.clicked.connect(self.abrir)
         self.btn_pdf = QPushButton("Imprimir capa (PDF)")
@@ -562,12 +561,8 @@ class JanelaPrincipal(QMainWindow):
 
     # ------------------------------------------------------------------ salvar, abrir, imprimir
     def _resposta(self, texto: str, bom: bool | None) -> None:
-        """Retorno ao lado do SALVAR: ✔ verde, ✖ vermelho ou 'Salvando…' neutro."""
-        self.retorno.setObjectName("certo" if bom else "erro" if bom is False else "dica")
-        self.retorno.setText(texto)
-        self.retorno.style().unpolish(self.retorno)
-        self.retorno.style().polish(self.retorno)
-        QApplication.processEvents()
+        """Retorno ao lado do SALVAR: ícone girando, ✔ verde ou ✖ vermelho."""
+        self.retorno.mostrar(texto, bom, self.cores)
 
     def _da_tela(self) -> OrcamentoSalvo:
         itens = []

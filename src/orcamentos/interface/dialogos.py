@@ -33,6 +33,7 @@ from orcamentos.dados.repositorio_orcamentos import (
     OrcamentoSalvo,
     RepositorioOrcamentos,
 )
+from orcamentos.interface.componentes import RetornoSalvar
 from orcamentos.interface.tema_icones import por_icone
 from orcamentos.regras.numeros import dinheiro, ler_numero, numero, percentual
 from orcamentos.regras.preco import margem_com_folga
@@ -87,8 +88,7 @@ class DialogoMargem(QDialog):
             lay.addWidget(info)
 
         linha = QHBoxLayout()
-        self.retorno = QLabel("")  # ao lado do SALVAR (regra do usuário)
-        self.retorno.setWordWrap(True)
+        self.retorno = RetornoSalvar()  # ao lado do SALVAR (regra do usuário)
         linha.addWidget(self.retorno, 1)
         cancelar = QPushButton("Cancelar")
         cancelar.clicked.connect(self.reject)
@@ -108,11 +108,7 @@ class DialogoMargem(QDialog):
             "(a margem + 10% dela).")
 
     def _erro(self, texto: str) -> None:
-        self.retorno.setObjectName("erro")
-        self.retorno.setText("✖ " + texto)
-        self.retorno.setStyleSheet("")  # reaplica o estilo pelo novo objectName
-        self.style().unpolish(self.retorno)
-        self.style().polish(self.retorno)
+        self.retorno.mostrar(texto, False, getattr(self.parent(), "cores", None))
 
     def _salvar(self) -> None:
         nome = self.nome.text().strip()
