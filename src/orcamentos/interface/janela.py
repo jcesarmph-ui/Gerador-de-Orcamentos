@@ -300,7 +300,7 @@ class JanelaPrincipal(QMainWindow):
         cab = t.horizontalHeader()
         cab.setSectionResizeMode(QHeaderView.Interactive)
         cab.setStretchLastSection(True)
-        larguras = (130, 90, 100, 90, 100, 100, 110, 130, 90, 100, 130)
+        larguras = (110, 80, 90, 80, 90, 90, 100, 110, 80, 80, 110)
         for c, larg in zip(range(11), larguras, strict=True):
             t.setColumnWidth(c, larg)
         for r in range(LINHAS):
@@ -508,7 +508,7 @@ class JanelaPrincipal(QMainWindow):
             if res.total is not None:
                 saidas[C_TOTAL] = dinheiro(res.total)
             if res.abaixo_do_piso:
-                saidas[C_AVISO] = "Abaixo do piso (desconto acima da margem de negociação)"
+                saidas[C_AVISO] = "Abaixo do piso"
             elif res.mensagem:
                 saidas[C_AVISO] = res.mensagem
                 destaque = True
@@ -529,9 +529,12 @@ class JanelaPrincipal(QMainWindow):
                 cor = cores["aviso"]
             it.setForeground(QColor(cor))
         t.item(r, C_INI).setData(Qt.UserRole, ini)
-        t.item(r, C_AVISO).setToolTip(
-            "; ".join(f"{x.largura:g} mm ({x.disponivel:g} kg)" for x in res.candidatas)
-            if res.estado == ESCOLHER else "")
+        dica = ""
+        if res.estado == ESCOLHER:
+            dica = "; ".join(f"{x.largura:g} mm ({x.disponivel:g} kg)" for x in res.candidatas)
+        elif res.abaixo_do_piso:
+            dica = "O desconto passou da margem de negociação (desconto máximo do cliente)."
+        t.item(r, C_AVISO).setToolTip(dica)
 
     def _mostrar_resumo(self, s) -> None:
         avisos = []

@@ -179,7 +179,8 @@ class DialogoAbrir(QDialog):
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectRows)
         cab = self.tabela.horizontalHeader()
         cab.setSectionResizeMode(1, QHeaderView.Stretch)
-        for c, larg in ((0, 90), (2, 170), (3, 130), (4, 150), (5, 200), (6, 150)):
+        self.tabela.verticalHeader().setDefaultSectionSize(44)  # cabe o botão da linha
+        for c, larg in ((0, 80), (2, 150), (3, 120), (4, 170), (5, 110), (6, 140)):
             self.tabela.setColumnWidth(c, larg)
         self.tabela.cellClicked.connect(self._clicou)
         self.tabela.setMouseTracking(True)
