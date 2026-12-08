@@ -209,7 +209,7 @@ erDiagram
 - Regras de negócio escritas **primeiro como testes**, usando os números da planilha de origem como conferência.
 - Camadas independentes e interface testada sem abrir janela.
 - Evolução em etapas pequenas, com commits descritivos.
-- Visual próprio ("Azul Naval"): barra lateral, fonte Trebuchet MS, modo escuro e claro.
+- Visual próprio ("Cinza"): barra lateral, fonte Trebuchet MS, cinza escuro e cinza claro nos modos escuro e claro.
 
 ### 🗺️ Roteiro
 

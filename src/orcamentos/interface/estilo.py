@@ -1,4 +1,4 @@
-"""Visual A "Azul Naval": escuro (padrão) e claro, escolhidos pela pessoa (botão sol/lua).
+"""Visual A "Cinza" (barra lateral, Trebuchet MS): escuro (padrão) e claro, por pessoa (sol/lua).
 
 Significado das cores (regra do usuário): vermelho só no botão principal e em erros; amarelo em
 todo aviso; verde no que está certo.
@@ -10,13 +10,13 @@ from orcamentos.interface.tema_icones import arquivo_do_icone
 
 TEMAS = {
     "escuro": dict(
-        fundo="#0c1522", caixa="#121f33", campo="#0a1220", borda="#28405f", acento="#4aa3df",
-        texto="#e6eef8", mudo="#8fa6bf", aviso="#ffd54f", certo="#43a047", erro="#ef5350",
-        hover="#172a45", selecao="#1f3a5c", titulo="#e6eef8"),
+        fundo="#1e1e1e", caixa="#2a2a2a", campo="#181818", borda="#4a4a4a", acento="#626262",
+        texto="#eeeeee", mudo="#a0a0a0", aviso="#ffd54f", certo="#43a047", erro="#ef5350",
+        hover="#353535", selecao="#444444", titulo="#ffffff", link="#64b5f6"),
     "claro": dict(
-        fundo="#dfe8f1", caixa="#eef3f8", campo="#ffffff", borda="#8fa6bf", acento="#1b5e8f",
-        texto="#0f1e30", mudo="#4d6178", aviso="#8d6e00", certo="#2e7d32", erro="#c62828",
-        hover="#d3deea", selecao="#bcd3ea", titulo="#0f1e30"),
+        fundo="#d4d4d4", caixa="#e6e6e6", campo="#f7f7f7", borda="#8a8a8a", acento="#4a4a4a",
+        texto="#1a1a1a", mudo="#555555", aviso="#8d6e00", certo="#2e7d32", erro="#c62828",
+        hover="#d9d9d9", selecao="#c4c4c4", titulo="#1a1a1a", link="#1565c0"),
 }
 FONTE = '"Trebuchet MS", "Segoe UI", sans-serif'
 
@@ -57,7 +57,7 @@ QPushButton:disabled {{ color: {t['mudo']}; }}
 QPushButton#principal {{ background: #c62828; color: #ffffff; border: 0; font-weight: bold;
     font-size: 14pt; padding: 10px 30px; }}
 QPushButton#principal:hover {{ background: #e53935; }}
-QPushButton#link {{ border: 0; padding: 0 4px; color: {t['acento']}; text-decoration: underline; }}
+QPushButton#link {{ border: 0; padding: 0 4px; color: {t['link']}; text-decoration: underline; }}
 QPushButton#tema {{ background: {t['campo']}; padding: 5px; min-width: 24px; }}
 #faixaAviso {{ background: #ffd54f; color: #111111; border-radius: 8px; padding: 8px 12px;
     font-weight: bold; }}

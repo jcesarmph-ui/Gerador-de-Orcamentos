@@ -1,4 +1,4 @@
-"""Janela principal (visual A "Azul Naval"): cliente, lotes e preço antes da negociação."""
+"""Janela principal (visual A "Cinza"): cliente, lotes e preço antes da negociação."""
 
 from __future__ import annotations
 
